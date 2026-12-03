@@ -82,7 +82,7 @@
     "ajv@^6": "6.15.0",
     "brace-expansion@^1": "1.1.21",
     "braces@^3": "3.0.3",
-    "cross-spawn@^7": "7.0.6",
+    "cross-spawn@^7": "7.1.0",
     "diff@^4": "4.0.4",
     "fflate@^0.7": "0.7.5",
     "flatted@^3": "3.4.4",
