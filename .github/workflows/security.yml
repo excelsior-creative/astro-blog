@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +16,7 @@ concurrency:
 
 jobs:
   verify:
+    if: ${{ !github.event.pull_request.draft }}
     name: Verify (Node ${{ matrix.node }})
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
@@ -30,18 +32,44 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Determine scope
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" ]]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")"
+          if grep -qvE '^(docs/|\.github/ISSUE_TEMPLATE/|[^/]+\.md$)' <<< "$changed"; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Docs-only change: skipping install, build and tests."
+          fi
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ matrix.node }}
-          cache: npm
+          cache: ${{ steps.scope.outputs.code == 'true' && 'npm' || '' }}
+          package-manager-cache: ${{ steps.scope.outputs.code == 'true' }}
       - run: npm install --global npm@10.9.9
-      - run: npm ci
+      - if: steps.scope.outputs.code == 'true'
+        run: npm ci
       - run: npm audit --audit-level=high
-      - run: npm run security:runtime
-      - run: npm run lint
-      - run: npm run validate
-      - run: npm exec -- playwright install --with-deps chromium
-      - run: npm run security:browser
+      - if: steps.scope.outputs.code == 'true'
+        run: npm run security:runtime
+      - if: steps.scope.outputs.code == 'true'
+        run: npm run lint
+      - if: steps.scope.outputs.code == 'true'
+        run: npm run validate
+      - if: steps.scope.outputs.code == 'true'
+        run: npm exec -- playwright install --with-deps chromium
+      - if: steps.scope.outputs.code == 'true'
+        run: npm run security:browser
       - name: Verify committed dependency inputs
         run: git diff --exit-code -- package-lock.json package.json
 
@@ -49,7 +77,7 @@ jobs:
     name: Security workspace
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
-    if: always()
+    if: ${{ always() && !github.event.pull_request.draft }}
     needs: [verify]
     steps:
       - name: Require every runtime and security check
